@@ -7,6 +7,7 @@ services:
     image: postgres:15-alpine
     container_name: streamscout-postgres
     restart: unless-stopped
+    mem_limit: 1g
     profiles:
       - local-db
     environment:
@@ -30,6 +31,7 @@ services:
     image: redis:7-alpine
     container_name: streamscout-redis
     restart: unless-stopped
+    mem_limit: 512m
     profiles:
       - local-db
     command: redis-server --notify-keyspace-events Ex
@@ -49,6 +51,7 @@ services:
     image: confluentinc/cp-kafka:7.5.0
     container_name: streamscout-kafka
     restart: unless-stopped
+    mem_limit: 1g
     ports:
       - "9092:9092"
       - "29092:29092"
@@ -83,6 +86,7 @@ services:
   kafka-init:
     image: confluentinc/cp-kafka:7.5.0
     container_name: streamscout-kafka-init
+    mem_limit: 512m
     depends_on:
       kafka:
         condition: service_healthy
@@ -133,6 +137,7 @@ services:
       dockerfile: Dockerfile
     container_name: streamscout-flink-jobmanager
     restart: unless-stopped
+    mem_limit: 1536m
     command: /opt/flink/docker-entrypoint-job.sh
     ports:
       - "8081:8081"
@@ -286,6 +291,7 @@ services:
       dockerfile: Dockerfile
     container_name: streamscout-flink-taskmanager
     restart: unless-stopped
+    mem_limit: 6g
     command: taskmanager
     ports:
       # 9250-9253: one clip-detector metrics port per parallel subtask
@@ -303,7 +309,12 @@ services:
         # Raised from 2048m: the TaskManager rested at ~73% of that cap at
         # only ~30 broadcasters, and hashmap state grows with broadcaster
         # count. See specs/003-detector-scale-fanout/research.md.
-        taskmanager.memory.process.size: 6144m
+        # Reduced from 6144m on 2026-09-19: the JVM heap used only ~1.2 GiB
+        # of its 2.5 GiB budget at 400+ broadcasters, and the box (16 GiB
+        # total, previously no container limits) was at 93% with 7.8 GiB
+        # swapped. 4096m keeps the heap and managed-memory pools with
+        # headroom while cutting the steady-state footprint.
+        taskmanager.memory.process.size: 4096m
         taskmanager.numberOfTaskSlots: 4
         metrics.reporter.prom.factory.class: org.apache.flink.metrics.prometheus.PrometheusReporterFactory
         metrics.reporter.prom.port: 9249
@@ -430,6 +441,7 @@ services:
       dockerfile: Dockerfile
     container_name: streamscout-stream-monitoring
     restart: unless-stopped
+    mem_limit: 512m
     ports:
       - "8080:8080"
       - "9100:9100"
@@ -514,6 +526,7 @@ services:
       dockerfile: Dockerfile
     container_name: streamscout-api-frontend
     restart: unless-stopped
+    mem_limit: 256m
     ports:
       - "5000:5000"
     environment:
@@ -539,6 +552,7 @@ services:
     image: prom/node-exporter:latest
     container_name: streamscout-node-exporter
     restart: unless-stopped
+    mem_limit: 128m
     ports:
       - "9101:9100"
     volumes:
@@ -556,6 +570,7 @@ services:
     image: prom/prometheus:v2.47.0
     container_name: streamscout-prometheus
     restart: unless-stopped
+    mem_limit: 1536m
     ports:
       - "9090:9090"
     volumes:
@@ -575,6 +590,7 @@ services:
     image: prom/alertmanager:v0.26.0
     container_name: streamscout-alertmanager
     restart: unless-stopped
+    mem_limit: 256m
     ports:
       - "9093:9093"
     volumes:
@@ -590,6 +606,7 @@ services:
     image: grafana/loki:2.9.0
     container_name: streamscout-loki
     restart: unless-stopped
+    mem_limit: 512m
     ports:
       - "3100:3100"
     command: -config.file=/etc/loki/local-config.yaml
@@ -602,6 +619,7 @@ services:
     image: grafana/promtail:2.9.0
     container_name: streamscout-promtail
     restart: unless-stopped
+    mem_limit: 256m
     volumes:
       - ./configs/promtail-config.yml:/etc/promtail/config.yml:ro
       - /var/run/docker.sock:/var/run/docker.sock:ro
@@ -615,6 +633,7 @@ services:
     image: grafana/grafana:10.2.0
     container_name: streamscout-grafana
     restart: unless-stopped
+    mem_limit: 512m
     ports:
       - "3000:3000"
     environment:
