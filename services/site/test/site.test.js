@@ -117,6 +117,12 @@ test('one bad clip does not block the others', async () => {
   assert.deepEqual(await counts(), [4, 2, 1]);
 });
 
+test('shows the lowest tier by default', async () => {
+  const { body } = await list(`before=${farFuture++}_1`);
+  assert.equal(body.total_count, (await fresh(11)).body.total_count);
+  assert.notEqual(body.total_count, (await fresh(15)).body.total_count);
+});
+
 test('rejects malformed requests', async () => {
   assert.equal((await list('min_intensity=9')).status, 400);
   assert.equal((await list('min_intensity=11&before=abc')).status, 400);
