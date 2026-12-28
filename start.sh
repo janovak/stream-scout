@@ -93,7 +93,7 @@ echo "Services running:"
 docker compose ps --format "table {{.Name}}\t{{.Status}}" || true
 echo ""
 echo "URLs:"
-echo "  Frontend:  http://localhost:5000"
+echo "  Site:      $(grep '^SITE_URL=' .env | cut -d= -f2-)"
 echo "  Flink UI:  http://localhost:8081"
 echo "  Grafana:   http://localhost:3000 (admin/admin)"
 echo ""

@@ -17,7 +17,9 @@ services/
 │   ├── test_stream_monitoring.py
 │   └── test_desired_set_store.py
 ├── flink-job/
-└── api-frontend/
+├── clip-publisher/   # sends saved clips to the site
+├── site/             # Cloudflare Worker + D1: the public site
+└── api-frontend/     # old Flask site, kept only to undo the Cloudflare move
 specs/
 infrastructure/
 configs/

@@ -144,3 +144,16 @@ groups:
         annotations:
           summary: "Clip detector metrics endpoint is down"
           description: "Clip detector Prometheus metrics endpoint has been unreachable for more than 5 minutes"
+
+      # Saved clips are not reaching the public site
+      #
+      # 10 hours, because the internet here is off on many nights from about
+      # midnight to 7 AM and the publisher catches up by itself afterwards.
+      - alert: ClipsNotReachingSite
+        expr: oldest_unsent_clip_age_seconds > 36000 or up{job="clip-publisher"} == 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Clips are not reaching the public site"
+          description: "The clip publisher is down or has had an unsent clip for more than 10 hours. Check docker logs streamscout-clip-publisher. Unsent clips are kept in Postgres."
