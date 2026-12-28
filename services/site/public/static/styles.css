@@ -447,17 +447,17 @@ main {
     color: var(--intensity-good);
 }
 
-.intensity-badge[data-level="7"] {
+.intensity-badge[data-level="11"] {
     background-color: rgba(234, 179, 8, 0.2);
     color: var(--intensity-popping);
 }
 
-.intensity-badge[data-level="9"] {
+.intensity-badge[data-level="15"] {
     background-color: rgba(249, 115, 22, 0.2);
     color: var(--intensity-unhinged);
 }
 
-.intensity-badge[data-level="11"] {
+.intensity-badge[data-level="19"] {
     background-color: rgba(239, 68, 68, 0.2);
     color: var(--intensity-legendary);
 }

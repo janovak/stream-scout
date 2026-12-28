@@ -2,15 +2,15 @@
 
 // Intensity levels configuration (FR-001a: stored as frontend constant)
 const INTENSITY_LEVELS = [
-    { threshold: 7, label: "Popping Off" },
-    { threshold: 9, label: "Unhinged" },
-    { threshold: 11, label: "Legendary" }
+    { threshold: 11, label: "Popping Off" },
+    { threshold: 15, label: "Unhinged" },
+    { threshold: 19, label: "Legendary" }
 ];
 
 // State
 let clips = [];
 // Must match DEFAULT_TIER in src/index.js (spec 002 FR-002b).
-let selectedThreshold = 9; // Default: "Unhinged" (FR-002b)
+let selectedThreshold = 15; // Default: "Unhinged" (FR-002b)
 let totalCount = 0;
 let nextCursor = null;
 let hasMore = false;
