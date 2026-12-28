@@ -9,7 +9,7 @@ const RETENTION_BATCH = 5000;
 
 // Must match INTENSITY_LEVELS in public/static/app.js and the tier_counts rows.
 const TIERS = [11, 15, 19];
-const DEFAULT_TIER = 15;
+const DEFAULT_TIER = 11;
 
 function json(body, status = 200, headers = {}) {
   return Response.json(body, { status, headers });

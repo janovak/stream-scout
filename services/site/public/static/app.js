@@ -9,8 +9,9 @@ const INTENSITY_LEVELS = [
 
 // State
 let clips = [];
-// Must match DEFAULT_TIER in src/index.js (spec 002 FR-002b).
-let selectedThreshold = 15; // Default: "Unhinged" (FR-002b)
+// Must match DEFAULT_TIER in src/index.js. The lowest level, so the page opens
+// with every clip the site shows.
+let selectedThreshold = 11; // Default: "Popping Off"
 let totalCount = 0;
 let nextCursor = null;
 let hasMore = false;
