@@ -42,6 +42,7 @@ from pyflink.datastream.state import (
 from clip_attempt import ClipAttempt, ClipPolicy, RealClock
 from spike_detector import (
     DetectorConfig,
+    FeedWatch,
     HoldState,
     SuppressionConfig,
     SuppressionSourceSettings,
@@ -924,6 +925,8 @@ class AnomalyDetector(KeyedCoProcessFunction):
         self.suppression = None  # ValueState: SuppressionState as JSON, or null
         self.config = None
         self.suppression_config = None
+        # Not keyed state: it must see every broadcaster on this subtask.
+        self.feed_watch = None
         self.subtask_index = 0
         # The consumer clock, injected so delivery classification is
         # deterministic under test. None means wall clock at receipt; it is
@@ -991,6 +994,7 @@ class AnomalyDetector(KeyedCoProcessFunction):
         self.subtask_index = runtime_context.get_index_of_this_subtask()
         _init_metrics(self.subtask_index)
         self.config = DetectorConfig.from_env()
+        self.feed_watch = FeedWatch(self.config.feed_gap_seconds)
         # Built here rather than at module scope for the same reason
         # DetectorConfig is: a bad compose value must stop this operator with a
         # message naming the variable, not silently read as its code default.
@@ -1033,6 +1037,13 @@ class AnomalyDetector(KeyedCoProcessFunction):
             # the post-source SentAtTimestampAssigner before CommandFilter,
             # not our ingestion timestamp and not wall-clock time.
             bucket = ctx.timestamp() // 1000
+
+            gap = self.feed_watch.observe(bucket)
+            if gap is not None:
+                logger.warning(
+                    f"CHAT FEED RESUMED on subtask {self.subtask_index} after {gap}s "
+                    f"without a message. Baselines restart at second={bucket}."
+                )
 
             current_count = self.message_counts.get(bucket)
             if current_count is None:
@@ -1181,6 +1192,14 @@ class AnomalyDetector(KeyedCoProcessFunction):
             # adds these counts and cannot accept one.
             all_counts = {ts: c for ts, c in self.message_counts.items() if c is not None}
 
+            # Counts from before an outage of the whole feed cannot be joined
+            # to counts from after it: the seconds between would read as
+            # silence. A hold from before it is dropped too, because a clip
+            # made now would not show that moment. See FeedWatch.
+            for ts in [ts for ts in all_counts if self.feed_watch.predates_outage(ts)]:
+                self.message_counts.remove(ts)
+                del all_counts[ts]
+
             # A message for a second after now_seconds -- up to
             # now_seconds + WATERMARK_OUT_OF_ORDERNESS_SECONDS -- can already be
             # in MapState by the time now_seconds's timer fires. Its own timer
@@ -1199,6 +1218,9 @@ class AnomalyDetector(KeyedCoProcessFunction):
             # end. Keep both, or change both together.
             counts_as_of_now = {ts: c for ts, c in all_counts.items() if ts <= now_seconds}
             hold = HoldState.from_json(self.hold.value())
+            if hold is not None and self.feed_watch.predates_outage(hold.peak_at):
+                self.hold.clear()
+                hold = None
             last_fire_second = self.last_fire_second.value()
             decision = evaluate(
                 counts_as_of_now,

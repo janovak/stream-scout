@@ -1356,6 +1356,9 @@ curl -s http://localhost:9100/metrics | grep -E '^(eventsub_subscription_count|r
 A single channel refusing on every pass is normal — roughly 1 in 500 does — and
 it is recorded in `streamers.eventsub_refused_at` and retried after 7 days.
 
+### No clips for about 4 minutes after an internet outage
+This is expected. When no channel has sent a message for more than 30 seconds, the detector treats the feed as down and rebuilds every baseline from the first message afterwards. Without that, the outage would read as silence and ordinary chat would look like a spike. Each restart is logged: `docker logs streamscout-flink-taskmanager 2>&1 | grep "CHAT FEED RESUMED"`. `DETECTION_FEED_GAP_SECONDS` changes the 30 seconds. This covers an outage of the whole feed, not the loss of some channels while others continue.
+
 ### No clips after 5+ minutes
 Check each of these in order:
 1. Flink job running? `docker exec streamscout-flink-jobmanager flink list`

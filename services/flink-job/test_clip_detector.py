@@ -717,6 +717,7 @@ def make_detector(clock_ms=None, config=None, suppression_config=None):
     detector = clip_detector_job.AnomalyDetector(clock_ms=clock_ms)
     detector.config = config or spike_detector.DetectorConfig()
     detector.suppression_config = suppression_config or spike_detector.SuppressionConfig()
+    detector.feed_watch = spike_detector.FeedWatch(detector.config.feed_gap_seconds)
     detector.subtask_index = 0
     return detector
 
@@ -2139,3 +2140,34 @@ class TestSuppressionMetricRegistration:
         """R8: `anomalies_detected_total` keeps incrementing for a suppressed
         decision, so AnomalyDetectionStalled keeps its meaning."""
         assert registered["anomalies_detected_total"] == ("counter", ("broadcaster_id",))
+
+
+class TestFeedOutage:
+    def say(self, detector, store, second, key=BROADCASTER):
+        store.bind(detector, key)
+        ctx = FakeContext(key=key, timestamp=second * 1000)
+        detector.process_element1((key, chat_record()), ctx)
+
+    def test_counts_and_hold_from_before_an_outage_are_dropped(self, metrics, store):
+        detector = make_detector()
+        self.say(detector, store, 1000)
+        state = store.for_key(BROADCASTER)
+        state["hold"].update(spike_detector.HoldState.opened(
+            spike_detector.Spike(9, 0.1, 0.1, 9.0, 1000)).to_json())
+        # A different channel ends the outage: the watch covers the subtask.
+        self.say(detector, store, 1100, key=BROADCASTER + 1)
+        self.say(detector, store, 1101)
+
+        emitted, _ = fire_timer(detector, store, 1101 * 1000)
+
+        assert emitted == []
+        assert state["counts"].data == {1101: 1}
+        assert state["hold"].value() is None
+
+    def test_a_quiet_channel_keeps_its_counts_while_others_talk(self, metrics, store):
+        detector = make_detector()
+        self.say(detector, store, 1000)
+        for second in range(1001, 1101):
+            self.say(detector, store, second, key=BROADCASTER + 1)
+        fire_timer(detector, store, 1100 * 1000)
+        assert store.for_key(BROADCASTER)["counts"].data == {1000: 1}
