@@ -192,8 +192,9 @@ services:
       # 9.0 is the 99.99th percentile. That default filter thus hides almost
       # every clip. Phase 6 must correct it.
       #
-      # Raised to 7.0 on 2026-12-27, to save only clips the site can show: the
-      # lowest display level in static/app.js is 7. At 4.0 about 86% of clips
+      # Raised to 7.0 on 2026-12-27. The site shows 11 and up (services/site).
+      # Clips from 7 to 11 are saved too, so its levels can be lowered later
+      # and still have clips to show. At 4.0 about 86% of clips
       # (6,757 of 7,830 a day, 2026-09-10 to 09-23) were below it. This is the
       # trigger and not a filter on the result, so a smaller spike no longer
       # starts the cooldown and hides a larger one after it. The code default
@@ -364,8 +365,9 @@ services:
       # 9.0 is the 99.99th percentile. That default filter thus hides almost
       # every clip. Phase 6 must correct it.
       #
-      # Raised to 7.0 on 2026-12-27, to save only clips the site can show: the
-      # lowest display level in static/app.js is 7. At 4.0 about 86% of clips
+      # Raised to 7.0 on 2026-12-27. The site shows 11 and up (services/site).
+      # Clips from 7 to 11 are saved too, so its levels can be lowered later
+      # and still have clips to show. At 4.0 about 86% of clips
       # (6,757 of 7,830 a day, 2026-09-10 to 09-23) were below it. This is the
       # trigger and not a filter on the result, so a smaller spike no longer
       # starts the cooldown and hides a larger one after it. The code default

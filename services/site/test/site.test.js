@@ -49,7 +49,7 @@ function clip(id, overrides = {}) {
     embed_url: `https://clips.twitch.tv/embed?clip=${id}`,
     thumbnail_url: 'https://example.com/t.jpg',
     detected_at: NOW,
-    intensity: 7.5,
+    intensity: 11.5,
     duration: 30,
     vod_offset: null,
     ...overrides,
@@ -74,7 +74,7 @@ async function list(query) {
 let farFuture = NOW + YEAR;
 const fresh = (tier) => list(`min_intensity=${tier}&before=${farFuture++}_1`);
 const counts = async () =>
-  Promise.all([7, 9, 11].map(async (tier) => (await fresh(tier)).body.total_count));
+  Promise.all([11, 15, 19].map(async (tier) => (await fresh(tier)).body.total_count));
 
 test('serves the page and its scripts', async () => {
   assert.match(await (await fetch(BASE)).text(), /StreamScout/);
@@ -90,25 +90,26 @@ test('refuses clips without the right token', async () => {
 
 test('counts each clip in its tier and every lower one', async () => {
   const response = await send([
-    clip('t7', { intensity: 7 }),
-    clip('t9', { intensity: 9 }),
-    clip('t11', { intensity: 11.2 }),
+    clip('t11', { intensity: 11 }),
+    clip('t15', { intensity: 15 }),
+    clip('t19', { intensity: 19.2 }),
+    clip('below-every-tier', { intensity: 10.9 }),
   ]);
   assert.equal(response.status, 200);
-  assert.deepEqual(await response.json(), { accepted: ['t7', 't9', 't11'], rejected: [] });
+  assert.deepEqual(await response.json(), { accepted: ['t11', 't15', 't19', 'below-every-tier'], rejected: [] });
   assert.deepEqual(await counts(), [3, 2, 1]);
 });
 
 test('a resent clip is accepted but not counted or stored twice', async () => {
-  const response = await send([clip('t9', { intensity: 9 })]);
-  assert.deepEqual((await response.json()).accepted, ['t9']);
+  const response = await send([clip('t15', { intensity: 15 })]);
+  assert.deepEqual((await response.json()).accepted, ['t15']);
   assert.deepEqual(await counts(), [3, 2, 1]);
-  assert.equal((await fresh(9)).body.count, 2);
+  assert.equal((await fresh(15)).body.count, 2);
 });
 
 test('one bad clip does not block the others', async () => {
   const response = await send([
-    clip('bad', { intensity: null }), null, clip('good', { intensity: 8 }),
+    clip('bad', { intensity: null }), null, clip('good', { intensity: 12 }),
   ]);
   const body = await response.json();
   assert.deepEqual(body.accepted, ['good']);
@@ -117,15 +118,15 @@ test('one bad clip does not block the others', async () => {
 });
 
 test('rejects malformed requests', async () => {
-  assert.equal((await list('min_intensity=8')).status, 400);
-  assert.equal((await list('min_intensity=7&before=abc')).status, 400);
+  assert.equal((await list('min_intensity=9')).status, 400);
+  assert.equal((await list('min_intensity=11&before=abc')).status, 400);
   assert.equal((await send('not a list')).status, 400);
   assert.equal((await send(Array(101).fill(clip('many')))).status, 400);
 });
 
 test('returns the fields the page uses', async () => {
-  const [first] = (await fresh(11)).body.clips;
-  assert.equal(first.clip_id, 't11');
+  const [first] = (await fresh(19)).body.clips;
+  assert.equal(first.clip_id, 't19');
   assert.equal(first.streamer_login, 'a_streamer');
   assert.equal(first.detected_at, new Date(NOW).toISOString());
 });
@@ -136,7 +137,7 @@ test('pages show every clip once, even with equal times and new arrivals', async
     clip(`p${i}`, { detected_at: NOW - 60_000 - (i % 6) })));
 
   const seen = [];
-  let query = `min_intensity=7&before=${farFuture++}_1`;
+  let query = `min_intensity=11&before=${farFuture++}_1`;
   for (let page = 0; ; page++) {
     const { body } = await list(query);
     seen.push(...body.clips.map((c) => c.clip_id));
@@ -148,31 +149,31 @@ test('pages show every clip once, even with equal times and new arrivals', async
       assert.equal(body.next_cursor, null);
       break;
     }
-    query = `min_intensity=7&before=${body.next_cursor}`;
+    query = `min_intensity=11&before=${body.next_cursor}`;
   }
   assert.equal(seen.length, 64);
   assert.equal(new Set(seen).size, 64);
 });
 
 test('caches a lookup, ignoring unknown parameters', async () => {
-  const first = await fetch(`${BASE}/v1.0/clip?min_intensity=11`);
+  const first = await fetch(`${BASE}/v1.0/clip?min_intensity=19`);
   assert.equal(first.headers.get('cache-control'), 'public, max-age=60');
   const before = (await first.json()).total_count;
-  await send([clip('after-cache', { intensity: 12 })]);
-  assert.equal((await list('min_intensity=11&junk=1')).body.total_count, before);
-  assert.equal((await fresh(11)).body.total_count, before + 1);
+  await send([clip('after-cache', { intensity: 20 })]);
+  assert.equal((await list('min_intensity=19&junk=1')).body.total_count, before);
+  assert.equal((await fresh(19)).body.total_count, before + 1);
 });
 
 test('the daily job deletes clips older than a year and lowers the counts', async () => {
-  const [seven, nine, eleven] = await counts();
+  const [low, middle, top] = await counts();
   await send([
-    clip('ancient', { intensity: 10, detected_at: NOW - YEAR - 60_000 }),
-    clip('almost', { intensity: 10, detected_at: NOW - YEAR + 3_600_000 }),
+    clip('ancient', { intensity: 16, detected_at: NOW - YEAR - 60_000 }),
+    clip('almost', { intensity: 16, detected_at: NOW - YEAR + 3_600_000 }),
   ]);
-  assert.deepEqual(await counts(), [seven + 2, nine + 2, eleven]);
+  assert.deepEqual(await counts(), [low + 2, middle + 2, top]);
   assert.equal((await fetch(`${BASE}/__scheduled?cron=17+10+*+*+*`)).status, 200);
-  assert.deepEqual(await counts(), [seven + 1, nine + 1, eleven]);
+  assert.deepEqual(await counts(), [low + 1, middle + 1, top]);
   // The deletion must be reflected in the list too, not only in the counts.
-  const { body } = await list(`min_intensity=9&before=${NOW - YEAR + 7_200_000}_1`);
+  const { body } = await list(`min_intensity=15&before=${NOW - YEAR + 7_200_000}_1`);
   assert.deepEqual(body.clips.map((c) => c.clip_id), ['almost']);
 });

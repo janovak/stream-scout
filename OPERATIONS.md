@@ -985,6 +985,11 @@ npm run migrate     # applies new files in migrations/ to the live database
 npm run deploy      # publishes the Worker; run migrate first if both changed
 ```
 
+**Changing the intensity levels (now 11, 15 and 19):** change `TIERS` in
+`src/index.js`, `INTENSITY_LEVELS` in `public/static/app.js`, the `data-level`
+colors in `styles.css`, and add a migration like `0002_tiers_11_15_19.sql`.
+Clips from 7 up are saved, so a level can go as low as 7 without losing history.
+
 **Replacing the ingest token:** run `npx wrangler secret put INGEST_TOKEN`, put
 the same value in `.env` as `SITE_INGEST_TOKEN`, then
 `docker compose up -d clip-publisher`. Clips wait in Postgres in between.
@@ -1112,7 +1117,7 @@ docker exec streamscout-flink-jobmanager flink list
 Should show one "Clip Detector Job (RUNNING)".
 
 ```bash
-curl -s "$(grep ^SITE_URL= .env | cut -d= -f2)/v1.0/clip?min_intensity=7" | python3 -m json.tool | head -20
+curl -s "$(grep ^SITE_URL= .env | cut -d= -f2)/v1.0/clip?min_intensity=11" | python3 -m json.tool | head -20
 ```
 Should return recent clips from the public site, or an empty array if none exist yet.
 
