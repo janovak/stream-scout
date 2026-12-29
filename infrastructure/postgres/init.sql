@@ -30,13 +30,18 @@ CREATE TABLE clips (
     created_at TIMESTAMPTZ DEFAULT NOW(),
     intensity FLOAT,  -- Standard deviations above mean (Z-score), nullable for legacy clips
     duration FLOAT,   -- seconds, from Twitch Get Clips; null if video unavailable or offset not yet computed
-    vod_offset INTEGER  -- seconds into the VOD where the clip starts; null under the same conditions as duration
+    vod_offset INTEGER,  -- seconds into the VOD where the clip starts; null under the same conditions as duration
+    published_at TIMESTAMPTZ,  -- when the public site accepted the clip; null while it waits to be sent
+    publish_error TEXT  -- why the site refused the clip; such a clip is not sent again
 );
 
 CREATE INDEX idx_clips_detected_at ON clips(detected_at DESC);
 CREATE INDEX idx_clips_broadcaster_id ON clips(broadcaster_id);
 CREATE INDEX idx_clips_created_at ON clips(created_at DESC);
 CREATE INDEX idx_clips_intensity_detected ON clips(intensity, detected_at DESC);  -- For filtered queries
+
+-- The clip publisher looks for these every few seconds.
+CREATE INDEX idx_clips_unpublished ON clips(id) WHERE published_at IS NULL AND publish_error IS NULL;
 
 -- Add foreign key relationship (optional, as streamers may be transient)
 -- ALTER TABLE clips ADD CONSTRAINT fk_clips_broadcaster

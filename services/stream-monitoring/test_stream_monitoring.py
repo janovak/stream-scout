@@ -3644,7 +3644,7 @@ class TestPollObservabilityAndBoundaries:
         repository_root = Path(__file__).resolve().parents[2]
         compose = (repository_root / "docker-compose.yml").read_text()
         stream_monitoring = compose.split("\n  stream-monitoring:", 1)[1]
-        stream_monitoring = stream_monitoring.split("\n  api-frontend:", 1)[0]
+        stream_monitoring = stream_monitoring.split("\n  clip-publisher:", 1)[0]
 
         assert stream_monitoring.count("- JOIN_THRESHOLD=400") == 1
         assert (
@@ -11382,7 +11382,7 @@ TEST_SCHEMA = "spec004_selfheal_test"
 # Deliberately localhost, not the deployed host. The fixture runs DDL --
 # CREATE SCHEMA and DROP SCHEMA CASCADE -- and defaulting that at the live
 # database would put every `pytest` run on production, and put its credential
-# in this file. `docker compose --profile local-db up postgres` gives a local
+# in this file. `docker compose up -d postgres` gives a local
 # one; set TEST_POSTGRES_URL to point somewhere else on purpose.
 TEST_POSTGRES_URL = os.getenv(
     "TEST_POSTGRES_URL", "postgresql://twitch:twitch_password@localhost:5432/twitch"

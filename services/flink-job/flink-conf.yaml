@@ -12,7 +12,14 @@ jobmanager.memory.process.size: 1024m
 # cost mattered. The host has 15 GiB total with ~5.2 GiB free, so this
 # headroom is already paid for.
 # See specs/003-detector-scale-fanout/research.md.
-taskmanager.memory.process.size: 6144m
+#
+# Reduced from 6144m on 2026-09-19 (feature 009): at 400+ broadcasters the
+# JVM heap used only ~1.2 GiB of its 2.5 GiB budget and Flink's managed
+# memory was the binding pool. The host sits at 93% memory with 7.8 GiB
+# swapped, and the TaskManager container RSS was ~8 GiB (its 6 GiB budget
+# plus the four PyFlink Python workers), so 4096m shaves the footprint with
+# heap and managed-memory headroom intact.
+taskmanager.memory.process.size: 4096m
 taskmanager.numberOfTaskSlots: 4
 
 parallelism.default: 4

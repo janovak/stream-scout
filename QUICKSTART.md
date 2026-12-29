@@ -25,7 +25,7 @@ There is no "two jobs" case to worry about here. Restarting the job restarts the
 
 ## Things start.sh does not control
 
-- **Postgres and Redis run on a different machine** (Tailscale host `streamer-summaries-api`, 100.112.97.111). The script does not start, stop, or check them. Local containers named `postgres16` and `redis` also run on this machine, but they belong to a different project — Stream Scout does not use them.
+- **The public site runs on Cloudflare**, not here. `clip-publisher` sends it each saved clip. To change the site, see OPERATIONS.md, "Working on the site".
 - **A code change to a bind-mounted service file needs `--force-recreate`, not `restart`.** The four stream-monitoring modules (`stream_monitoring_service.py`, `reconciler.py`, `eventsub_pool.py`, `token_manager.py`) are bind-mounted **one file at a time**, and a single-file bind mount follows the **inode**. `git checkout`, `sed -i`, and any editor that writes-then-renames all replace the inode, so the container keeps running the old code and `docker compose restart` will not fix it:
   ```bash
   docker compose up -d --force-recreate stream-monitoring
@@ -52,7 +52,7 @@ stalled. See OPERATIONS.md, "Reading the reconciler metrics".
 ## Check system health
 
 ```bash
-curl http://localhost:5000/health
+docker logs streamscout-clip-publisher --tail 5
 curl -s http://localhost:9100/metrics | head
 docker exec streamscout-flink-jobmanager flink list
 ```
@@ -61,7 +61,7 @@ docker exec streamscout-flink-jobmanager flink list
 
 | Service | URL |
 |---|---|
-| Frontend / API | http://localhost:5000 |
+| Public site | `SITE_URL` in `.env` |
 | Flink UI | http://localhost:8081 |
 | Grafana | http://localhost:3000 (admin/admin) |
 | Stream-monitoring health | http://localhost:8080/health |

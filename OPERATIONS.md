@@ -942,44 +942,77 @@ or state migration to reverse.
 
 ---
 
-## Important: Postgres and Redis are remote
+## Postgres, Redis and the public site
 
-Postgres and Redis do **not** run on this machine. They run on the Tailscale host `streamer-summaries-api` (100.112.97.111). `docker-compose.override.yml` points `api-frontend`, `stream-monitoring`, and both Flink containers at that host.
+Everything that watches chat and makes clips runs on this laptop, Postgres and
+Redis included. The public site runs on Cloudflare:
 
-The `postgres` and `redis` services in `docker-compose.yml` exist but stay off. They sit behind the `local-db` compose profile, so `docker compose up -d` does not start them.
-
-This machine also runs two unrelated standalone containers named `postgres16` and `redis`. **Stream Scout does not use them.** Do not restart them or query them for Stream Scout data — they belong to a different project.
-
-To check the remote database from this machine, do not run `psql` or `redis-cli` directly against a local container. Instead, check through the app:
-```bash
-curl http://localhost:5000/health
-docker logs streamscout-api-frontend --tail 20
 ```
-A working `/v1.0/clip` response or a "Database connection pool initialized" log line confirms the remote database is reachable. To restart Postgres or Redis, you need access to the `streamer-summaries-api` host — this guide does not cover that host.
+Flink job → Postgres (local) → clip-publisher → Cloudflare Worker → D1
+```
+
+- **Postgres** saves every clip first. It listens on 127.0.0.1 only.
+- **clip-publisher** sends clips where `published_at` is null, and retries until
+  the site takes them. An internet outage delays clips but loses none that were
+  saved. A clip the site calls invalid gets a `publish_error` and is not retried.
+- **The Worker** (`services/site`) serves the page and `/v1.0/clip`, and deletes
+  clips older than one year every day.
+
+This machine may also run unrelated containers named `postgres16` and `redis`.
+Stream Scout uses `streamscout-postgres` and `streamscout-redis`.
+
+`.env` (gitignored) must define `TWITCH_CLIENT_ID`, `TWITCH_CLIENT_SECRET`,
+`POSTGRES_PASSWORD`, `SITE_URL` and `SITE_INGEST_TOKEN`. `docker compose` stops
+with an error if one of the last three is missing. `POSTGRES_PASSWORD` takes
+effect only when the database is first created.
+
+**Is anything waiting to be sent, or refused?**
+```bash
+docker exec streamscout-postgres psql -U twitch -d twitch -c \
+  "SELECT count(*) FILTER (WHERE published_at IS NULL AND publish_error IS NULL) AS waiting,
+          count(*) FILTER (WHERE publish_error IS NOT NULL) AS refused,
+          max(published_at) AS last_sent FROM clips"
+docker logs streamscout-clip-publisher --tail 20
+```
+
+### Working on the site
+
+```bash
+cd services/site
+npm ci
+npm test            # runs the real Worker locally with a throwaway database
+npm run migrate     # applies new files in migrations/ to the live database
+npm run deploy      # publishes the Worker; run migrate first if both changed
+```
+
+**Changing the intensity levels (now 11, 15 and 19):** change `TIERS` in
+`src/index.js`, `INTENSITY_LEVELS` in `public/static/app.js`, the `data-level`
+colors in `styles.css`, and add a migration like `0002_tiers_11_15_19.sql`.
+Clips from 7 up are saved, so a level can go as low as 7 without losing history.
+
+**Replacing the ingest token:** run `npx wrangler secret put INGEST_TOKEN`, put
+the same value in `.env` as `SITE_INGEST_TOKEN`, then
+`docker compose up -d clip-publisher`. Clips wait in Postgres in between.
+
+**Free plan limits:** 100,000 Worker requests a day (static files do not count),
+5 million D1 rows read and 100,000 written a day, 500 MB per database.
 
 ---
 
 ## Database migrations (manual)
 
 `infrastructure/postgres/init.sql` runs **only when the database is created**.
-The deployed database on `streamer-summaries-api` was created long ago, so a new
-column in `init.sql` never reaches it. Every schema change needs the equivalent
-`ALTER TABLE` run by hand against the remote host, before the code that reads
-the column is deployed. Code that queries a column the database does not have
-throws on every call.
-
-Run the statement from this machine with the stream-monitoring virtualenv, which
-already has `psycopg2` and can reach the Tailscale host:
+A new column in `init.sql` therefore never reaches a database that already
+exists. Every schema change needs the equivalent `ALTER TABLE` run by hand,
+before the code that reads the column is deployed. Code that queries a column
+the database does not have throws on every call.
 
 ```bash
-cd services/stream-monitoring
-.venv/bin/python -c "
-import psycopg2
-conn = psycopg2.connect('postgresql://twitch:twitch_password@100.112.97.111:5432/twitch')
-with conn, conn.cursor() as cur:
-    cur.execute(open('/path/to/migration.sql').read())
-"
+docker exec -i streamscout-postgres psql -U twitch -d twitch < /path/to/migration.sql
 ```
+
+This covers the laptop database only. The site's D1 database uses the files in
+`services/site/migrations` instead (see above).
 
 Wrap every migration in one transaction. Postgres DDL is transactional, so a
 `BEGIN ... COMMIT` block cannot half-apply and leave the schema in a state
@@ -987,7 +1020,8 @@ neither the old nor the new code understands.
 
 ### Spec 004 Phase 2 — the two self-heal timestamps
 
-Applied 2026-08-28 to the deployed database: 1,404 rows, 134 backfilled. This is
+Historical: the local database created on 2026-12-27 already has these columns.
+Applied 2026-08-28 to the database on the Oracle server: 1,404 rows, 134 backfilled. This is
 the **only** migration spec 004 needs; it is complete as written below. Adds `eventsub_refused_at` (the reconciler writes it when a
 channel refuses the chat subscription) and `clipping_disabled_at` (the Flink job
 writes it beside every `allows_clipping = FALSE`). Both carry the same 7-day
@@ -1038,7 +1072,7 @@ docker exec streamscout-flink-jobmanager flink list
 
 **Then verify:**
 ```bash
-curl http://localhost:5000/health
+docker logs streamscout-clip-publisher --tail 5
 ```
 Open http://localhost:8081 for the Flink dashboard, and http://localhost:3000 (`admin`/`admin`) for Grafana.
 
@@ -1083,9 +1117,9 @@ docker exec streamscout-flink-jobmanager flink list
 Should show one "Clip Detector Job (RUNNING)".
 
 ```bash
-curl -s "http://localhost:5000/v1.0/clip?limit=5" | python3 -m json.tool
+curl -s "$(grep ^SITE_URL= .env | cut -d= -f2)/v1.0/clip?min_intensity=11" | python3 -m json.tool | head -20
 ```
-Should return recent clips, or an empty array if none exist yet.
+Should return recent clips from the public site, or an empty array if none exist yet.
 
 ---
 
@@ -1137,14 +1171,14 @@ docker exec streamscout-flink-jobmanager flink list
 docker logs -f streamscout-flink-taskmanager 2>&1 | grep -iE "token|kafka|baseline"
 ```
 
-### API and frontend service
+### Clip publisher
 
-**When:** the API does not respond, returns 500 errors, or the frontend does not load.
+**When:** clips are saved in Postgres but do not reach the site.
 ```bash
-docker compose restart api-frontend
-curl http://localhost:5000/health
-curl -s "http://localhost:5000/v1.0/clip?limit=1" | python3 -m json.tool
+docker compose restart clip-publisher
+docker logs streamscout-clip-publisher --tail 20
 ```
+The site itself runs on Cloudflare. For its errors, run `npx wrangler tail` in `services/site`.
 
 ### Prometheus
 
@@ -1193,7 +1227,7 @@ docker compose down -v
 ```bash
 docker logs streamscout-<service-name>
 ```
-Service names: `kafka`, `stream-monitoring`, `flink-jobmanager`, `flink-taskmanager`, `api-frontend`, `prometheus`, `grafana`, `loki`, `promtail`, `alertmanager`, `node-exporter`.
+Service names: `kafka`, `stream-monitoring`, `flink-jobmanager`, `flink-taskmanager`, `clip-publisher`, `postgres`, `redis`, `prometheus`, `grafana`, `loki`, `promtail`, `alertmanager`, `node-exporter`.
 
 ```bash
 docker logs streamscout-stream-monitoring --tail 50   # last 50 lines
@@ -1337,10 +1371,10 @@ Check each of these in order:
 ### "403 Forbidden — User not authorized to create clips"
 This is expected. Some streamers turn off clip creation. The system still creates clips for streamers who allow it.
 
-### API returns an empty clips array
-1. No clips created yet — wait 5+ minutes after startup.
-2. Database connection issue — restart the API: `docker compose restart api-frontend`
-3. Check the remote database has clips — see "Important: Postgres and Redis are remote" above for how to check without a local `psql`.
+### The site shows no new clips
+1. No clips created yet: wait 5+ minutes after startup.
+2. The site caches lookups for up to a minute.
+3. Clips are waiting to be sent: see "Postgres, Redis and the public site" above.
 
 ---
 
@@ -1348,7 +1382,7 @@ This is expected. Some streamers turn off clip creation. The system still create
 
 | Service | URL |
 |---|---|
-| Frontend / API | http://localhost:5000 |
+| Public site | `SITE_URL` in `.env` |
 | Flink Web UI | http://localhost:8081 |
 | Grafana | http://localhost:3000 |
 | Prometheus | http://localhost:9090 |

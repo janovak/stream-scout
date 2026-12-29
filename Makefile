@@ -1,6 +1,6 @@
-.PHONY: test test-api-frontend test-stream-monitoring test-flink-job clean-venvs
+.PHONY: test test-site test-clip-publisher test-api-frontend test-stream-monitoring test-flink-job clean-venvs
 
-SERVICES := api-frontend stream-monitoring flink-job
+SERVICES := site clip-publisher api-frontend stream-monitoring flink-job
 
 # apache-flink and confluent-kafka only ship prebuilt wheels for Python 3.10
 # (this project's `apache-flink==1.18.0` pin predates 3.11 support, and
@@ -16,6 +16,12 @@ test:
 		$(MAKE) test-$$svc || status=1; \
 	done; \
 	exit $$status
+
+test-site:
+	cd services/site && npm ci && npm test
+
+test-clip-publisher: services/clip-publisher/.venv/.installed
+	cd services/clip-publisher && .venv/bin/python -m pytest
 
 test-api-frontend: services/api-frontend/.venv/.installed
 	cd services/api-frontend && .venv/bin/python -m pytest
@@ -34,4 +40,4 @@ services/%/.venv/.installed: services/%/requirements-dev.txt services/%/requirem
 	touch $@
 
 clean-venvs:
-	rm -rf services/api-frontend/.venv services/stream-monitoring/.venv services/flink-job/.venv
+	rm -rf services/clip-publisher/.venv services/api-frontend/.venv services/stream-monitoring/.venv services/flink-job/.venv

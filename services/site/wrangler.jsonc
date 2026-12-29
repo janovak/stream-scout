@@ -1,0 +1,24 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "streamscout",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-01",
+  // Keep the workers.dev address on: the laptop sends clips to it, so moving
+  // the public domain never interrupts them.
+  "workers_dev": true,
+  "assets": { "directory": "./public" },
+  // Workers Cache ("cache": {"enabled": true}) is left off on purpose. It
+  // counts every static file against the free plan's 100,000 requests a day.
+  // src/index.js caches clip lookups with the Cache API instead, which has an
+  // effect only on a custom domain, not on workers.dev.
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "streamscout",
+      "database_id": "95ccd63b-ffcf-4bbd-a909-47e121a1357b"
+    }
+  ],
+  // Daily: delete clips older than one year.
+  "triggers": { "crons": ["17 10 * * *"] },
+  "observability": { "enabled": true }
+}

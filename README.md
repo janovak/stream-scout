@@ -11,17 +11,19 @@ The system monitors top live streamers, tracks chat message frequency, and when 
 ## How It Works
 
 ```
-Twitch Chat  →  Kafka  →  Flink  →  Clip Created  →  Web UI
+Twitch Chat  →  Kafka  →  Flink  →  Postgres  →  Cloudflare (web UI)
 ```
 
 **Stream Monitoring Service** connects to Twitch chat for popular streamers and pushes every message to Kafka.
 
 **Flink Job** consumes those messages and runs anomaly detection. It keeps a rolling baseline of "normal" chat activity per stream and flags when the current rate exceeds that baseline by a statistically significant amount. There's a cooldown between detections so you don't get 10 clips of the same moment.
 
-**API & Frontend** serves up the clips through a simple web interface where you can browse what's been captured.
+**Clip Publisher** sends each saved clip from the local Postgres to the public site, and retries after an outage.
+
+**Site** is a Cloudflare Worker with a D1 database. It serves the web page and the clip API.
 
 ## Running It
 
-Needs Docker and Twitch API credentials. Run `python seed_twitch_tokens.py` once to authorize clip creation, then `docker-compose up -d` starts everything.
+Needs Docker, Twitch API credentials and a Cloudflare account. Deploy `services/site` first and fill in `.env` (see OPERATIONS.md). Run `python seed_twitch_tokens.py` once to authorize clip creation, then `docker-compose up -d` starts everything.
 
-The web UI is at port 5000, Flink dashboard at 8081, and Grafana at 3000 if you want to poke around.
+The Flink dashboard is at 8081 and Grafana at 3000 if you want to poke around.
