@@ -9,11 +9,29 @@ route:
   receiver: 'discord'
 
   routes:
+    # The internet here is off on many nights, so no chat arrives. An outage
+    # that lasts past 7:00 still alerts.
+    - match:
+        alertname: NoChatMessagesProcessed
+      receiver: 'discord'
+      mute_time_intervals: ['internet-off-hours']
+
     - match:
         severity: critical
       receiver: 'discord'
       group_wait: 10s
       repeat_interval: 1h
+
+time_intervals:
+  - name: 'internet-off-hours'
+    time_intervals:
+      # 10:30 PM to 7 AM. A range cannot cross midnight, so it takes two.
+      - times:
+          - start_time: '22:30'
+            end_time: '24:00'
+          - start_time: '00:00'
+            end_time: '07:00'
+        location: 'America/Los_Angeles'
 
 receivers:
   - name: 'discord'
