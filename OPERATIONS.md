@@ -975,6 +975,12 @@ docker exec streamscout-postgres psql -U twitch -d twitch -c \
 docker logs streamscout-clip-publisher --tail 20
 ```
 
+**The domain:** `www.streamscout.dev/*` is a Worker route in
+`services/site/wrangler.jsonc`, and the bare domain redirects to www. The DNS
+record behind it still names the old Cloudflare Tunnel. Keep that record: the
+route works only while a proxied record exists. To go back to the old site,
+delete the route in the Cloudflare dashboard (streamscout.dev, Workers Routes).
+
 ### Working on the site
 
 ```bash
