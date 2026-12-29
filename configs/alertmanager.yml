@@ -25,7 +25,10 @@ route:
 time_intervals:
   - name: 'internet-off-hours'
     time_intervals:
+      # 10:30 PM to 7 AM. A range cannot cross midnight, so it takes two.
       - times:
+          - start_time: '22:30'
+            end_time: '24:00'
           - start_time: '00:00'
             end_time: '07:00'
         location: 'America/Los_Angeles'
