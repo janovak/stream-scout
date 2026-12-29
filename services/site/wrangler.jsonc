@@ -6,6 +6,11 @@
   // Keep the workers.dev address on: the laptop sends clips to it, so moving
   // the public domain never interrupts them.
   "workers_dev": true,
+  // The public site. A route takes the traffic before it reaches the DNS
+  // target, so the old Cloudflare Tunnel record can stay. To go back to the old
+  // site, delete this route in the Cloudflare dashboard. The bare domain
+  // redirects to www by itself.
+  "routes": [{ "pattern": "www.streamscout.dev/*", "zone_name": "streamscout.dev" }],
   "assets": { "directory": "./public" },
   // Workers Cache ("cache": {"enabled": true}) is left off on purpose. It
   // counts every static file against the free plan's 100,000 requests a day.
