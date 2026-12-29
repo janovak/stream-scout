@@ -5,6 +5,7 @@ simulation that stands in for Flink's TimerService, not evaluate() itself
 """
 
 import json
+import random
 import subprocess
 import sys
 from pathlib import Path
@@ -962,3 +963,62 @@ def test_dev_slice_replay_is_byte_identical_across_runs():
         check=True,
     ).stdout
     assert run() == run()
+
+
+class TestFeedOutage:
+    """An outage of the whole feed must not make ordinary chat look like a spike."""
+
+    CHANNELS = range(1, 41)
+
+    @staticmethod
+    def chat(replayer, rng, start, end, burst=None):
+        """Random chat, busier on higher channels. Returns the channels that
+        fired. `burst` is a (channel, second) that gets a real spike."""
+        fired = []
+        for second in range(start, end):
+            for channel in TestFeedOutage.CHANNELS:
+                rate = 0.05 * 1.12 ** channel
+                count = 0
+                while rng.random() < rate / (1 + rate):
+                    count += 1
+                if burst and channel == burst[0] and burst[1] <= second < burst[1] + 5:
+                    count += 40
+                for _ in range(count):
+                    fired += [
+                        e.broadcaster_id
+                        for e in replayer.feed(channel, second * 1000)
+                        if e.emit is not None
+                    ]
+        return fired
+
+    def after_outage(self, outage, config=DetectorConfig(k=7.0)):
+        rng = random.Random(1)
+        replayer = EventTimeReplayer(config)
+        self.chat(replayer, rng, 10_000, 10_320)
+        resumed = 10_320 + outage
+        return self.chat(replayer, rng, resumed, resumed + 40)
+
+    # Without the handling, gaps of about 280 to 295 seconds fire: the
+    # 300-second baseline is then nearly all outage, but its oldest bucket
+    # still passes the warm-up gate.
+    @pytest.mark.parametrize("outage", [180, 285, 400])
+    def test_ordinary_chat_after_an_outage_does_not_fire(self, outage):
+        assert self.after_outage(outage) == []
+
+    def test_the_same_outage_fires_when_the_handling_is_off(self):
+        """Proves the test above can fail."""
+        config = DetectorConfig(k=7.0, feed_gap_seconds=100_000)
+        assert self.after_outage(285, config) != []
+
+    def test_a_real_spike_fires_once_the_baseline_is_rebuilt(self):
+        replayer = EventTimeReplayer(DetectorConfig(k=7.0))
+        rng = random.Random(1)
+        self.chat(replayer, rng, 10_000, 10_100)
+        assert 3 in self.chat(replayer, rng, 10_385, 10_685, burst=(3, 10_650))
+
+    def test_one_quiet_channel_is_not_an_outage(self):
+        replayer = EventTimeReplayer(DetectorConfig(k=7.0))
+        list(replayer.feed(99, 10_000 * 1000))
+        self.chat(replayer, random.Random(1), 10_000, 10_100)
+        list(replayer.feed(99, 10_100 * 1000))
+        assert replayer._feed_watch.resumed_at is None

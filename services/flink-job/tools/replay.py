@@ -63,6 +63,7 @@ from spike_detector import (  # noqa: E402
     SUPPRESSION_REJECT_FIELDS,
     WATERMARK_OUT_OF_ORDERNESS_SECONDS,
     DetectorConfig,
+    FeedWatch,
     HoldState,
     SuppressionConfig,
     SuppressionSourceSettings,
@@ -184,6 +185,7 @@ class EventTimeReplayer:
             SuppressionConfig() if suppression_config is None else suppression_config
         )
         self._states: Dict[int, _KeyState] = {}
+        self._feed_watch = FeedWatch(config.feed_gap_seconds)
         self._timer_heap: List[Tuple[int, int]] = []
         self._pending_timers: Set[Tuple[int, int]] = set()  # (broadcaster_id, second)
         self._max_sent_at_ms: Optional[int] = None
@@ -227,6 +229,7 @@ class EventTimeReplayer:
         """Record one message; yields any evaluations its watermark advance unblocks."""
         self._bump_watermark(sent_at_ms)
         bucket = sent_at_ms // 1000
+        self._feed_watch.observe(bucket)
 
         state = self._states.setdefault(broadcaster_id, _KeyState())
         state.counts[bucket] = state.counts.get(bucket, 0) + 1
@@ -266,6 +269,13 @@ class EventTimeReplayer:
         # message was discarded" half of SC-004 -- while `expired_buckets`
         # shows what left.
         counts_before = [[ts, count] for ts, count in sorted(state.counts.items())]
+
+        # Drop everything from before an outage of the whole feed. Mirrors
+        # clip_detector_job.py AnomalyDetector.on_timer; see FeedWatch.
+        for ts in [ts for ts in state.counts if self._feed_watch.predates_outage(ts)]:
+            del state.counts[ts]
+        if state.hold is not None and self._feed_watch.predates_outage(state.hold.peak_at):
+            state.hold = None
 
         # A message for second+1..second+bound can already be in state.counts
         # by the time second's timer fires (its timer only needs the

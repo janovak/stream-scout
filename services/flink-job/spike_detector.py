@@ -361,6 +361,12 @@ class DetectorConfig:
     # the new gate removed. __post_init__ rejects 1.0 for that reason.
     min_baseline_fraction: float = 0.8
 
+    # Silence across every channel at once, for longer than this, means the
+    # chat feed was down. See FeedWatch. One subtask normally receives about 40
+    # messages a second, so 30 silent seconds do not occur by chance. A shorter
+    # outage adds at most 30 zeros to a 300-second baseline.
+    feed_gap_seconds: int = 30
+
     def __post_init__(self):
         # Fail when the object is built. For the operator this means the job
         # stops at start-up with a clear message. A detector with a window of
@@ -377,6 +383,8 @@ class DetectorConfig:
             raise ValueError(f"hold_cap_seconds must be >= 0, got {self.hold_cap_seconds}")
         if self.cooldown_seconds < 0:
             raise ValueError(f"cooldown_seconds must be >= 0, got {self.cooldown_seconds}")
+        if self.feed_gap_seconds < 1:
+            raise ValueError(f"feed_gap_seconds must be >= 1, got {self.feed_gap_seconds}")
         if (
             isinstance(self.min_excess_messages, bool)
             or not isinstance(self.min_excess_messages, (int, float))
@@ -440,7 +448,43 @@ class DetectorConfig:
             min_baseline_fraction=float(
                 os.getenv("DETECTION_MIN_BASELINE_FRACTION", cls.min_baseline_fraction)
             ),
+            feed_gap_seconds=int(os.getenv("DETECTION_FEED_GAP_SECONDS", cls.feed_gap_seconds)),
         )
+
+
+class FeedWatch:
+    """Finds outages of the whole chat feed, across all broadcasters.
+
+    evaluate() counts an absent bucket as zero, because a quiet second is data.
+    During an outage that is wrong: nobody was watching. After nearly 5 minutes
+    without chat, the 300-second baseline is nearly all zeros but its oldest
+    bucket still passes the warm-up gate, so ordinary chat scores as a large
+    spike. On 2026-12-27 a 3-minute internet outage, plus the time to subscribe
+    again, gave 32 false clips.
+
+    One broadcaster's silence cannot show this, so this class watches the
+    messages of all of them together. The caller must drop every bucket, and
+    any hold whose peak is, before `resumed_at`. The warm-up gate then keeps
+    each channel quiet until it has a new baseline.
+    """
+
+    def __init__(self, gap_seconds: int):
+        self.gap_seconds = gap_seconds
+        self.latest_second: Optional[int] = None
+        self.resumed_at: Optional[int] = None
+
+    def observe(self, second: int) -> Optional[int]:
+        """Record one message. Returns the gap in seconds if it ends an outage."""
+        latest = self.latest_second
+        if latest is None or second > latest:
+            self.latest_second = second
+        if latest is None or second - latest <= self.gap_seconds:
+            return None
+        self.resumed_at = second
+        return second - latest
+
+    def predates_outage(self, second: int) -> bool:
+        return self.resumed_at is not None and second < self.resumed_at
 
 
 @dataclass(frozen=True)
