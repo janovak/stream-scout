@@ -19,7 +19,7 @@ services/
 ├── flink-job/
 ├── clip-publisher/   # sends saved clips to the site
 ├── site/             # Cloudflare Worker + D1: the public site
-└── api-frontend/     # old Flask site, kept only to undo the Cloudflare move
+└── api-frontend/     # old Flask site, retired 2026-12-29 and no longer run
 specs/
 infrastructure/
 configs/
